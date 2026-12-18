@@ -16,6 +16,8 @@
 
 #define CHECK_CUDA(x) do { cudaError_t e = (x); if (e != cudaSuccess) { \
     printf("CUDA error %s at %s:%d\n", cudaGetErrorString(e), __FILE__, __LINE__); exit(1); } } while (0)
+#define CHECK_CUBLAS(x) do { cublasStatus_t st = (x); if (st != CUBLAS_STATUS_SUCCESS) { \
+    printf("cuBLAS error %d at %s:%d\n", (int)st, __FILE__, __LINE__); exit(1); } } while (0)
 
 #define TILE 32   // naive + tiled: block is TILE x TILE = 1024 threads
 
@@ -145,7 +147,7 @@ float time_kernel(Kernel k, dim3 grid, dim3 block,
 float time_cublas(cublasHandle_t h, const float* dA, const float* dB, float* dC, int N, int iters) {
     const float alpha = 1.0f, beta = 0.0f;
     auto run = [&]() {
-        cublasSgemm(h, CUBLAS_OP_N, CUBLAS_OP_N, N, N, N, &alpha, dB, N, dA, N, &beta, dC, N);
+        CHECK_CUBLAS(cublasSgemm(h, CUBLAS_OP_N, CUBLAS_OP_N, N, N, N, &alpha, dB, N, dA, N, &beta, dC, N));
     };
     run();
     CHECK_CUDA(cudaDeviceSynchronize());
@@ -182,8 +184,8 @@ int main(int argc, char** argv) {
     CHECK_CUDA(cudaGetDeviceProperties(&prop, 0));
     printf("GPU: %s  (sm_%d%d, %d SMs)\n\n", prop.name, prop.major, prop.minor, prop.multiProcessorCount);
 
-    cublasHandle_t handle; cublasCreate(&handle);
-    cublasSetMathMode(handle, CUBLAS_DEFAULT_MATH);  // no TF32: fair FP32 baseline on Ampere+
+    cublasHandle_t handle; CHECK_CUBLAS(cublasCreate(&handle));
+    CHECK_CUBLAS(cublasSetMathMode(handle, CUBLAS_DEFAULT_MATH));  // no TF32: fair FP32 baseline on Ampere+
 
     FILE* csv = fopen(csv_name, "w");
     fprintf(csv, "N,naive_gflops,tiled_gflops,regtile_gflops,cublas_gflops,naive_err,tiled_err,regtile_err\n");
@@ -230,7 +232,7 @@ int main(int argc, char** argv) {
         cudaFree(dA); cudaFree(dB); cudaFree(dC);
     }
     fclose(csv);
-    cublasDestroy(handle);
+    CHECK_CUBLAS(cublasDestroy(handle));
     printf("\nWrote %s\n", csv_name);
     return 0;
 }
